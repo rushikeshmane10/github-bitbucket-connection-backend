@@ -6,14 +6,21 @@ const redirectURI = "http://localhost:5173/dashboard/settings?provider=github";
 
 const bitbucketClientID = "hWKjM9ECu8d8NJDuyY";
 const bitbucketClientSecret = "fJZa6FaKACdrurpTwfBfJhkAeEgN9LJU";
-const bitbucketRedirectURI = "http://localhost:5173/dashboard/settings?provider=bitbucket";
+const bitbucketRedirectURI =
+  "http://localhost:5173/dashboard/settings?provider=bitbucket";
 
 
+  const gitlabRedirectURI =
+  "http://localhost:5173/dashboard/settings?provider=gitlab";
 
+const gitlabClientID =
+  "aac8e1d4a3757db1910cb84c48f7120011776cc35fbf94ad624ff17a3c924e77";
+const gitlabClientSecret =
+  "gloas-7c92274cefc67b1ea7a1f897b2ae38e65604a32cfd6db4b4a60859c4a59b115d";
 
 exports.redirectToGitHub = (req, res) => {
   const githubAuthUrl = `https://github.com/login/oauth/authorize`;
-  const scope = "repo";
+  const scope = "repo workflow";
   const redirectUrl = `${githubAuthUrl}?client_id=${clientID}&redirect_uri=${redirectURI}&scope=${scope}`;
   res.redirect(redirectUrl);
 };
@@ -65,14 +72,29 @@ exports.getRepos = async (req, res) => {
     return res.status(401).json({ error: "Missing or invalid access token" });
   }
   const accessToken = authHeader.split(" ")[1];
+
   try {
-    const repoResponse = await axios.get("https://api.github.com/user/repos", {
-      headers: {
-        Authorization: `token ${accessToken}`,
-        Accept: "application/vnd.github.v3+json",
-      },
-    });
-    res.json({ repos: repoResponse.data });
+    const page1 = await axios.get(
+      "https://api.github.com/user/repos?per_page=30&page=1",
+      {
+        headers: {
+          Authorization: `token ${accessToken}`,
+          Accept: "application/vnd.github.v3+json",
+        },
+      }
+    );
+
+    const page2 = await axios.get(
+      "https://api.github.com/user/repos?per_page=30&page=2",
+      {
+        headers: {
+          Authorization: `token ${accessToken}`,
+          Accept: "application/vnd.github.v3+json",
+        },
+      }
+    );
+    const repos = [...page1.data, ...page2.data];
+    res.json({ repos });
   } catch (err) {
     console.error("GitHub repo fetch error:", err.message);
     res.status(500).json({ error: "Failed to fetch repos" });
@@ -87,27 +109,24 @@ exports.fetchGitHubBranches = async (req, res) => {
     const response = await axios.get(url, {
       headers: {
         Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github.v3+json',
-        'User-Agent': 'BranchFetcherApp'
-      }
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "BranchFetcherApp",
+      },
     });
-
-    const branches = response.data.map(branch => ({
+    const branches = response.data.map((branch) => ({
       name: branch.name,
-      commit: branch.commit.sha
+      commit: branch.commit.sha,
     }));
 
     return res.json(branches);
   } catch (error) {
-    console.error('Failed to fetch branches:', {
+    console.error("Failed to fetch branches:", {
       status: error.response?.status,
       message: error.response?.data?.message || error.message,
     });
     res.status(500).json({ error: "Could not fetch GitHub branches" });
   }
 };
-
-
 
 exports.getRepoTree = async (req, res) => {
   const { owner, repo } = req.params;
@@ -186,17 +205,16 @@ exports.getBlobFromRepo = async (req, res) => {
   }
 };
 
-
 /////// Bitcket integration functions //////
-
 
 exports.redirectToBitbucket = (req, res) => {
   const bitbucketAuthUrl = `https://bitbucket.org/site/oauth2/authorize`;
   const scope = "repository account";
-  const redirectUrl = `${bitbucketAuthUrl}?client_id=${bitbucketClientID}&response_type=code&scope=${scope}&redirect_uri=${encodeURIComponent(bitbucketRedirectURI)}`;
+  const redirectUrl = `${bitbucketAuthUrl}?client_id=${bitbucketClientID}&response_type=code&scope=${scope}&redirect_uri=${encodeURIComponent(
+    bitbucketRedirectURI
+  )}`;
   res.redirect(redirectUrl);
 };
-
 
 exports.exchangeBitbucketCode = async (req, res) => {
   const { code } = req.body;
@@ -210,20 +228,23 @@ exports.exchangeBitbucketCode = async (req, res) => {
     params.append("grant_type", "authorization_code");
     params.append("code", code);
     params.append("redirect_uri", bitbucketRedirectURI);
- 
-    const tokenResponse = await axios.post("https://bitbucket.org/site/oauth2/access_token", params, {
-      auth: {
-        username: bitbucketClientID,
-        password: bitbucketClientSecret,
-      },
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    });
+
+    const tokenResponse = await axios.post(
+      "https://bitbucket.org/site/oauth2/access_token",
+      params,
+      {
+        auth: {
+          username: bitbucketClientID,
+          password: bitbucketClientSecret,
+        },
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      }
+    );
 
     console.log("Token response:", tokenResponse);
 
-    
     const { access_token } = tokenResponse.data;
     if (!access_token) {
       return res.status(500).json({ error: "Access token not received" });
@@ -238,7 +259,6 @@ exports.exchangeBitbucketCode = async (req, res) => {
   }
 };
 
-
 exports.getBitbucketRepos = async (req, res) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -246,18 +266,22 @@ exports.getBitbucketRepos = async (req, res) => {
   }
   const accessToken = authHeader.split(" ")[1];
   try {
-    const repoResponse = await axios.get("https://api.bitbucket.org/2.0/repositories?role=member", {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    });
+    const repoResponse = await axios.get(
+      "https://api.bitbucket.org/2.0/repositories?role=member",
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
     res.json({ repos: repoResponse.data.values });
   } catch (err) {
-    res.status(500).json({ error: "Failed to fetch Bitbucket repositories", message: err.message });
+    res.status(500).json({
+      error: "Failed to fetch Bitbucket repositories",
+      message: err.message,
+    });
   }
 };
-
-
 
 exports.fetchBitbucketBranches = async (req, res) => {
   const { token, repoFullName } = req.body;
@@ -265,27 +289,98 @@ exports.fetchBitbucketBranches = async (req, res) => {
   try {
     const response = await axios.get(url, {
       headers: {
-        Authorization: `Bearer ${token}`, 
-        Accept: 'application/json',
-      }
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
     });
 
-    const branches = response.data.values.map(branch => ({
+    const branches = response.data.values.map((branch) => ({
       name: branch.name,
-      commit: branch.target.hash
+      commit: branch.target.hash,
     }));
 
     return res.json(branches);
   } catch (error) {
-    console.error('Failed to fetch Bitbucket branches:', {
+    console.error("Failed to fetch Bitbucket branches:", {
       status: error.response?.status,
       message: error.response?.data?.error?.message || error.message,
     });
 
     const status = error.response?.status || 500;
-    const message = error.response?.data?.error?.message || 'Could not fetch Bitbucket branches';
+    const message =
+      error.response?.data?.error?.message ||
+      "Could not fetch Bitbucket branches";
 
     return res.status(status).json({ error: message });
   }
 };
 
+// GitHub Webhook Handler
+exports.handleGithubWebhook = async (req, res) => {
+  try {
+    const event = req.headers["x-github-event"];
+    let data = req.body;
+
+    if (typeof data.payload === "string") {
+      data = JSON.parse(data.payload);
+    }
+
+    const repoOwner = data.repository?.owner?.login;
+    const repoName = data.repository?.name;
+    return res.status(200).json({ message: "Webhook processed successfully" });
+  } catch (error) {
+    console.error("❌ Error handling GitHub webhook:", {
+      message: error.message,
+      stack: error.stack,
+    });
+
+    return res.status(500).json({ error: "Failed to process webhook" });
+  }
+};
+
+// Gitlab
+
+exports.redirectToGitLab = (req, res) => {
+  const gitlabAuthUrl = "https://gitlab.com/oauth/authorize";
+  const scope = "read_api read_user read_repository";
+  const redirectUrl = `${gitlabAuthUrl}?client_id=${gitlabClientID}&redirect_uri=${gitlabRedirectURI}&response_type=code&scope=${scope}`;
+  res.redirect(redirectUrl);
+};
+
+exports.exchangeGitLabCode = async (req, res) => {
+  const { code } = req.body;
+  try {
+    const tokenResponse = await axios.post("https://gitlab.com/oauth/token", {
+      client_id: gitlabClientID,
+      client_secret: gitlabClientSecret,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: gitlabRedirectURI,
+    });
+    res.json({ accessToken: tokenResponse.data.access_token });
+  } catch (err) {
+    res
+      .status(500)
+      .json({ error: "GitLab OAuth failed", message: err.message });
+  }
+};
+
+exports.getGitLabProjects = async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Missing or invalid token" });
+  }
+  const accessToken = authHeader.split(" ")[1];
+
+  try {
+    const projects = await axios.get(
+      "https://gitlab.com/api/v4/projects?membership=true",
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    res.json({ projects: projects.data });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch GitLab projects" });
+  }
+};
